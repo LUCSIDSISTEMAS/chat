@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chat – Mini WhatsApp Web</title>
+  <style>
+    /* ===== Reset & Base ===== */
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: #0b1020; color: #e6ecff; display: grid; place-items: center;
+    }
+    .app { width: 100%; height: 100vh; max-width: 1200px; display: grid; grid-template-columns: 340px 1fr; gap: 0; border-radius: 16px; overflow: hidden; border: 1px solid #202950; background: #0e1530; }
+
+    /* ===== Sidebar ===== */
+    .sidebar { background: #0f1736; display: grid; grid-template-rows: auto auto 1fr; border-right: 1px solid #1a2450; }
+    .me {
+      display: flex; align-items: center; gap: 12px; padding: 16px; background: #121c40; border-bottom: 1px solid #1a2450;
+    }
+    .avatar { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg,#6ea8ff,#9fb0ff); display: grid; place-items: center; color: #0b1020; font-weight: 700; }
+    .me-info { display: grid; }
+    .me-info small { color: #9fb0ff; }
+    .actions { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid #1a2450; }
+    .btn { border: 1px solid #2a3772; background: #162259; color: #e6ecff; padding: 8px 10px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+    .btn:hover { filter: brightness(1.05); }
+    .search { padding: 8px 16px; }
+    .search input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #2a3772; background: #0b1020; color: #e6ecff; }
+
+    .list { overflow-y: auto; }
+    .contact { padding: 12px 16px; display: grid; grid-template-columns: 48px 1fr auto; gap: 10px; border-bottom: 1px solid #10173a; align-items: center; cursor: pointer; }
+    .contact:hover { background: #111a3f; }
+    .contact .avatar { width: 48px; height: 48px; }
+    .contact .meta { display: grid; gap: 4px; }
+    .contact .meta .name { font-weight: 700; }
+    .contact .meta .last { color: #9fb0ff; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+    .badge { background: #5ce1a3; color: #0b1020; font-weight: 800; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+
+    /* ===== Chat Area ===== */
+    .chat { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+    .chat-header { display: flex; gap: 12px; align-items: center; padding: 16px; background: #121c40; border-bottom: 1px solid #1a2450; }
+    .chat-header .title { display: grid; }
+    .chat-header .title small { color: #9fb0ff; }
+
+    .messages { padding: 16px; overflow-y: auto; background: radial-gradient(1200px 600px at 100% -10%, rgba(122,162,255,0.1), transparent 60%) no-repeat, #0e1530; }
+    .day-sep { text-align: center; margin: 12px 0; color: #9fb0ff; font-size: 12px; }
+    .msg { max-width: 64%; padding: 10px 12px; border-radius: 14px; margin: 6px 0; position: relative; word-wrap: break-word; line-height: 1.35; }
+    .msg.me { margin-left: auto; background: #1d2a6b; border: 1px solid #2a3772; }
+    .msg.them { background: #0b1020; border: 1px solid #2a3772; }
+    .stamp { display: block; margin-top: 6px; font-size: 11px; color: #9fb0ff; }
+
+    .composer { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; padding: 12px; background: #0f1736; border-top: 1px solid #1a2450; }
+    .composer input[type="text"] { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #2a3772; background: #0b1020; color: #e6ecff; }
+    .composer .btn { padding: 10px 14px; }
+
+    /* ===== Dialogs ===== */
+    dialog { border: none; border-radius: 16px; padding: 0; overflow: hidden; background: #0e1530; color: #e6ecff; width: min(520px, 92vw); }
+    .dlg { padding: 18px; display: grid; gap: 12px; }
+    .dlg h3 { margin: 0 0 8px; }
+    .fld { display: grid; gap: 6px; }
+    .fld input { padding: 10px 12px; border-radius: 10px; border: 1px solid #2a3772; background: #0b1020; color: #e6ecff; }
+    .dlg .row { display: flex; gap: 8px; justify-content: flex-end; }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; }
+      .sidebar { position: absolute; z-index: 3; width: 90%; max-width: 380px; height: 100vh; transform: translateX(0); transition: transform .25s; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+      .sidebar.hidden { transform: translateX(-110%); }
+      .chat { position: relative; z-index: 1; }
+      .chat-header .btn { display: inline-flex; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="me">
+        <div class="avatar" id="meAvatar">?</div>
+        <div class="me-info">
+          <strong id="meName">–</strong>
+          <small id="mePhone">–</small>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="btnNewContact">Novo contato</button>
+        <button class="btn" id="btnEditMe">Meu perfil</button>
+      </div>
+      <div class="search"><input id="search" placeholder="Procurar contatos..." /></div>
+      <div class="list" id="contacts"></div>
+    </aside>
+
+    <!-- Chat -->
+    <section class="chat">
+      <header class="chat-header">
+        <button class="btn" id="btnToggleSidebar" style="display:none">☰</button>
+        <div class="avatar" id="chatAvatar">👤</div>
+        <div class="title">
+          <strong id="chatName">Selecione um contato</strong>
+          <small id="chatPhone">–</small>
+        </div>
+      </header>
+      <main class="messages" id="messages"></main>
+      <footer class="composer">
+        <button class="btn" id="btnAttach" title="(não implementado)">+</button>
+        <input type="text" id="msgInput" placeholder="Escreva uma mensagem" />
+        <button class="btn" id="btnSend">Enviar</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Dialog: Onboarding / Profile -->
+  <dialog id="dlgProfile">
+    <form method="dialog" class="dlg">
+      <h3>Seu perfil</h3>
+      <div class="fld"><label>Nome</label><input id="inName" placeholder="Ex: Lucas" required></div>
+      <div class="fld"><label>Telefone (apenas números, com DDD)</label><input id="inPhone" placeholder="DDD + número" required></div>
+      <div class="row">
+        <button class="btn" value="cancel">Cancelar</button>
+        <button class="btn" value="ok" id="btnSaveProfile">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: New Contact -->
+  <dialog id="dlgContact">
+    <form method="dialog" class="dlg">
+      <h3>Novo contato</h3>
+      <div class="fld"><label>Telefone do contato</label><input id="inCPhone" placeholder="DDD + número" required></div>
+      <div class="fld"><label>Nome (opcional)</label><input id="inCName" placeholder="Nome para exibição"></div>
+      <div class="row">
+        <button class="btn" value="cancel">Cancelar</button>
+        <button class="btn" value="ok" id="btnAddContact">Adicionar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Firebase + App -->
+  <script type="module">
+    // ===== Firebase SDKs =====
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-app.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, collection, addDoc, query, where, onSnapshot, orderBy, serverTimestamp, getDocs, updateDoc } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-firestore.js";
+
+    // ===== Config do usuário =====
+    const firebaseConfig = {
+      apiKey: "AIzaSyBKgSTHPJBEq3tuSWRcuud5qIWcl1xoryg",
+      authDomain: "chat-53563.firebaseapp.com",
+      projectId: "chat-53563",
+      storageBucket: "chat-53563.firebasestorage.app",
+      messagingSenderId: "823741991091",
+      appId: "1:823741991091:web:2936a82a8bcc273dcec8c6"
+    };
+
+    // ===== Init =====
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // ===== Elements =====
+    const el = (id) => document.getElementById(id);
+    const sidebar = el('sidebar');
+    const meAvatar = el('meAvatar');
+    const meName = el('meName');
+    const mePhone = el('mePhone');
+    const contactsEl = el('contacts');
+    const searchEl = el('search');
+    const chatName = el('chatName');
+    const chatPhone = el('chatPhone');
+    const messagesEl = el('messages');
+    const msgInput = el('msgInput');
+
+    const dlgProfile = el('dlgProfile');
+    const inName = el('inName');
+    const inPhone = el('inPhone');
+
+    const dlgContact = el('dlgContact');
+    const inCPhone = el('inCPhone');
+    const inCName = el('inCName');
+
+    const btnSend = el('btnSend');
+    const btnAttach = el('btnAttach');
+    const btnNewContact = el('btnNewContact');
+    const btnEditMe = el('btnEditMe');
+    const btnToggleSidebar = el('btnToggleSidebar');
+
+    // ===== State =====
+    let currentUser = null;     // { uid, name, phone }
+    let currentContact = null;  // { uid?, name, phone }
+    let unsubMessages = null;
+    let unsubContacts = null;
+
+    const onlyDigits = (s) => (s || '').replace(/\D+/g, '');
+    const initials = (name) => (name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()).join('') || '?';
+    const chatIdForPhones = (a,b) => {
+      const A = onlyDigits(a), B = onlyDigits(b);
+      return [A,B].sort().join('_');
+    }
+
+    function setAvatar(div, name) { div.textContent = initials(name); }
+    function setMe(u) {
+      meName.textContent = u.name || 'Sem nome';
+      mePhone.textContent = "+" + onlyDigits(u.phone);
+      setAvatar(meAvatar, u.name || u.phone);
+    }
+
+    function ensureProfileDialog(prefill={}) {
+      inName.value = prefill.name || '';
+      inPhone.value = prefill.phone || '';
+      dlgProfile.showModal();
+    }
+
+    function toast(text) { console.log(text); /* adicione seu toast preferido */ }
+
+    // ===== Auth (anônimo) =====
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) { await signInAnonymously(auth); return; }
+      const uid = user.uid;
+      // Carrega do localStorage
+      const local = JSON.parse(localStorage.getItem('me')||'null');
+      if (!local?.phone) {
+        ensureProfileDialog({ name: local?.name||'', phone: local?.phone||'' });
+      } else {
+        currentUser = { uid, name: local.name, phone: local.phone };
+        setMe(currentUser);
+        await upsertUserDoc(currentUser);
+        subscribeContacts();
+      }
+    });
+
+    // ===== User Docs =====
+    async function upsertUserDoc({ uid, name, phone }) {
+      const ref = doc(db, 'users', uid);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, { uid, name, phone: onlyDigits(phone), createdAt: serverTimestamp() });
+      } else {
+        const data = snap.data();
+        if (data.name !== name || data.phone !== onlyDigits(phone)) {
+          await updateDoc(ref, { name, phone: onlyDigits(phone) });
+        }
+      }
+    }
+
+    async function findUserByPhone(phone) {
+      const q = query(collection(db, 'users'), where('phone','==', onlyDigits(phone)));
+      const qs = await getDocs(q);
+      return qs.empty ? null : qs.docs[0].data();
+    }
+
+    // ===== Contacts =====
+    function subscribeContacts() {
+      if (unsubContacts) unsubContacts();
+      const ref = collection(db, 'users', currentUser.uid, 'contacts');
+      const qy = query(ref, orderBy('name'));
+      unsubContacts = onSnapshot(qy, (qs) => {
+        renderContacts(qs.docs.map(d => ({ id:d.id, ...d.data() })));
+      });
+    }
+
+    function renderContacts(list) {
+      const term = searchEl.value?.toLowerCase().trim() || '';
+      contactsEl.innerHTML = '';
+      list.filter(c => (c.name?.toLowerCase().includes(term) || ("+"+c.phone).includes(term)))
+        .forEach(c => {
+          const row = document.createElement('div');
+          row.className = 'contact';
+          row.innerHTML = `
+            <div class="avatar">${initials(c.name || c.phone)}</div>
+            <div class="meta">
+              <div class="name">${c.name || "+"+c.phone}</div>
+              <div class="last" id="last_${c.phone}">–</div>
+            </div>
+            <div class="right"><span class="badge" id="unread_${c.phone}" style="display:none"></span></div>
+          `;
+          row.onclick = () => openChat(c);
+          contactsEl.appendChild(row);
+          // last message preview listener
+          listenLastMessage(c.phone);
+        });
+    }
+
+    searchEl.addEventListener('input', () => subscribeContacts());
+
+    async function addContact(phone, name) {
+      if (!currentUser) return;
+      phone = onlyDigits(phone);
+      // Tenta localizar usuário real (já registrado) para pegar nome
+      const other = await findUserByPhone(phone);
+      const contact = { phone, name: name || other?.name || phone };
+      const ref = doc(db, 'users', currentUser.uid, 'contacts', phone);
+      await setDoc(ref, contact);
+      toast('Contato adicionado.');
+    }
+
+    // ===== Chats & Messages =====
+    function listenLastMessage(otherPhone) {
+      const cid = chatIdForPhones(currentUser.phone, otherPhone);
+      const cref = doc(db, 'chats', cid);
+      // Lightweight one-shot fetch for preview
+      getDoc(cref).then(snap => {
+        const data = snap.data();
+        const lastEl = document.getElementById('last_'+otherPhone);
+        if (data?.lastMessage?.text) lastEl.textContent = data.lastMessage.text;
+      }).catch(()=>{});
+    }
+
+    async function ensureChatDoc(other) {
+      const cid = chatIdForPhones(currentUser.phone, other.phone);
+      const cref = doc(db, 'chats', cid);
+      const s = await getDoc(cref);
+      if (!s.exists()) {
+        await setDoc(cref, {
+          id: cid,
+          participantsPhones: [onlyDigits(currentUser.phone), onlyDigits(other.phone)].sort(),
+          participants: [currentUser.uid, other.uid || null],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastMessage: null
+        });
+      }
+      return cid;
+    }
+
+    async function openChat(contact) {
+      currentContact = contact;
+      chatName.textContent = contact.name || "+"+contact.phone;
+      chatPhone.textContent = "+"+contact.phone;
+      setAvatar(el('chatAvatar'), contact.name || contact.phone);
+      // Mobile: esconder sidebar
+      if (window.matchMedia('(max-width: 900px)').matches) sidebar.classList.add('hidden');
+
+      const cid = await ensureChatDoc(contact);
+      subscribeMessages(cid);
+    }
+
+    function subscribeMessages(chatId) {
+      if (unsubMessages) unsubMessages();
+      const ref = collection(db, 'chats', chatId, 'messages');
+      const qy = query(ref, orderBy('createdAt','asc'));
+      unsubMessages = onSnapshot(qy, (qs) => {
+        const items = qs.docs.map(d=>({ id:d.id, ...d.data() }));
+        renderMessages(items);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      });
+    }
+
+    function renderMessages(list) {
+      messagesEl.innerHTML = '';
+      let lastDay = '';
+      for (const m of list) {
+        const d = m.createdAt?.toDate?.() || new Date();
+        const dayKey = d.toDateString();
+        if (dayKey !== lastDay) {
+          lastDay = dayKey;
+          const sep = document.createElement('div');
+          sep.className = 'day-sep';
+          sep.textContent = d.toLocaleDateString();
+          messagesEl.appendChild(sep);
+        }
+        const div = document.createElement('div');
+        const isMe = onlyDigits(m.fromPhone) === onlyDigits(currentUser.phone);
+        div.className = 'msg ' + (isMe ? 'me' : 'them');
+        div.innerHTML = `${m.text ? m.text.replace(/</g,'&lt;') : ''}<span class="stamp">${d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>`;
+        messagesEl.appendChild(div);
+      }
+    }
+
+    async function sendMessage() {
+      if (!currentUser || !currentContact) return;
+      const text = msgInput.value.trim();
+      if (!text) return;
+      const cid = chatIdForPhones(currentUser.phone, currentContact.phone);
+      const msgs = collection(db, 'chats', cid, 'messages');
+      const payload = {
+        from: currentUser.uid,
+        fromPhone: onlyDigits(currentUser.phone),
+        toPhone: onlyDigits(currentContact.phone),
+        type: 'text',
+        text,
+        createdAt: serverTimestamp()
+      };
+      await addDoc(msgs, payload);
+      await updateDoc(doc(db, 'chats', cid), {
+        lastMessage: { text, fromPhone: onlyDigits(currentUser.phone), at: serverTimestamp() },
+        updatedAt: serverTimestamp()
+      });
+      msgInput.value = '';
+      msgInput.focus();
+    }
+
+    // ===== UI Events =====
+    btnSend.addEventListener('click', sendMessage);
+    msgInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+    });
+
+    btnNewContact.addEventListener('click', () => {
+      inCPhone.value = ''; inCName.value='';
+      dlgContact.showModal();
+    });
+    btnEditMe.addEventListener('click', () => {
+      inName.value = currentUser?.name || '';
+      inPhone.value = currentUser?.phone || '';
+      dlgProfile.showModal();
+    });
+
+    btnToggleSidebar.addEventListener('click', () => {
+      sidebar.classList.toggle('hidden');
+    });
+
+    // Dialog actions
+    el('btnAddContact').addEventListener('click', async (e) => {
+      e.preventDefault();
+      const phone = inCPhone.value.trim();
+      const name = inCName.value.trim();
+      if (!phone) return;
+      await addContact(phone, name);
+      dlgContact.close();
+    });
+
+    el('btnSaveProfile').addEventListener('click', async (e) => {
+      e.preventDefault();
+      const name = inName.value.trim();
+      const phone = onlyDigits(inPhone.value.trim());
+      if (!name || !phone) return;
+      // Persist local + remoto
+      const uid = auth.currentUser?.uid;
+      currentUser = { uid, name, phone };
+      localStorage.setItem('me', JSON.stringify({ name, phone }));
+      setMe(currentUser);
+      await upsertUserDoc(currentUser);
+      subscribeContacts();
+      dlgProfile.close();
+    });
+
+    // Mobile detection for menu button
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      btnToggleSidebar.style.display = 'inline-flex';
+      sidebar.classList.remove('hidden');
+    }
+  </script>
+
+  <!--
+  ===== Firestore (sugestão) – Regras básicas =====
+  ATENÇÃO: Com autenticação anônima, ajuste as regras de segurança para evitar abuso público.
+
+  rules_version = '2';
+  service cloud.firestore {
+    match /databases/{database}/documents {
+      function isAuthed() { return request.auth != null; }
+      match /users/{uid} {
+        allow read: if isAuthed();
+        allow write: if isAuthed() && request.auth.uid == uid;
+        match /contacts/{phone} {
+          allow read, write: if isAuthed() && request.auth.uid == uid;
+        }
+      }
+      match /chats/{chatId} {
+        allow read, write: if isAuthed();
+        match /messages/{msgId} {
+          allow read, write: if isAuthed();
+        }
+      }
+    }
+  }
+  -->
+</body>
+</html>

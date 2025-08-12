@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -61,6 +62,9 @@
     .fld { display: grid; gap: 6px; }
     .fld input { padding: 10px 12px; border-radius: 10px; border: 1px solid #2a3772; background: #0b1020; color: #e6ecff; }
     .dlg .row { display: flex; gap: 8px; justify-content: flex-end; }
+
+    .app, .chat { min-height: 0; }
+    .messages { min-height: 0; overflow-y: auto; }
 
     /* ===== Responsive ===== */
     @media (max-width: 900px) {
@@ -250,14 +254,49 @@
     }
 
     // ===== Contacts =====
-    function subscribeContacts() {
-      if (unsubContacts) unsubContacts();
-      const ref = collection(db, 'users', currentUser.uid, 'contacts');
-      const qy = query(ref, orderBy('name'));
-      unsubContacts = onSnapshot(qy, (qs) => {
-        renderContacts(qs.docs.map(d => ({ id:d.id, ...d.data() })));
-      });
-    }
+function subscribeContacts() {
+  if (unsubContacts) unsubContacts();
+
+  const ref = collection(db, 'users', currentUser.uid, 'contacts');
+  const qy = query(ref); // mantém sua fonte original de contatos
+
+  unsubContacts = onSnapshot(qy, async (qs) => {
+    // monta lista básica a partir dos contatos salvos
+    const base = qs.docs.map(d => ({ id: d.id, ...d.data() }));
+
+    // para cada contato, tenta obter o "recente" pelo chat correspondente
+    const enriched = await Promise.all(base.map(async (c) => {
+      const cid = chatIdForPhones(currentUser.phone, c.phone);
+      let ts = 0, lastText = '';
+
+      try {
+        const chatSnap = await getDoc(doc(db, 'chats', cid));
+        if (chatSnap.exists()) {
+          const ch = chatSnap.data();
+          // tenta pegar updatedAt (melhor), senão lastMessage.at
+          ts = ch.updatedAt?.toMillis?.() || ch.lastMessage?.at?.toMillis?.() || 0;
+          lastText = ch.lastMessage?.text || '';
+        }
+      } catch (_) {}
+
+      return { ...c, _ts: ts, _lastText: lastText };
+    }));
+
+    // ordena pelo mais recente no topo (igual WhatsApp)
+    enriched.sort((a, b) => (b._ts || 0) - (a._ts || 0));
+
+    // renderiza usando sua função atual
+    renderContacts(enriched);
+
+    // mantém o preview do último texto (se você usa na UI)
+    enriched.forEach(c => {
+      const el = document.getElementById('last_' + c.phone);
+      if (el && c._lastText) el.textContent = c._lastText;
+    });
+  });
+}
+
+
 
     function renderContacts(list) {
       const term = searchEl.value?.toLowerCase().trim() || '';
